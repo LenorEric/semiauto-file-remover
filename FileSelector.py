@@ -54,7 +54,7 @@ def size_rule_filter(cands: List[Candidate]) -> Tuple[List[Candidate], List[Cand
     keep, deleted = [], []
     for c in cands:
         if c.exists and c.size is not None:
-            if c.size >= smax - KB10:
+            if c.size >= min(smax * 0.99, smax - KB10):
                 keep.append(c)
             else:
                 c.reason_deleted = "size rule"
