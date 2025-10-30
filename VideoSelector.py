@@ -100,13 +100,14 @@ def delete_file(p: Path):
         return False
 
 # ---------------- Player ----------------
-def play_and_decide(path: Path, progress_str: str, speed, manual_skip):
+def play_and_decide(path: Path, progress_str: str, speed: float, manual_skip: int):
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         print("Open failed", path)
         return "skip", speed, manual_skip
 
     fps = ensure_fps(cap)
+    total_frames = int(cap.get(cv2.CAP_PROP_POS_FRAMES))  # prime, then overwrite with real count
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) if cap.get(cv2.CAP_PROP_FRAME_COUNT) > 0 else None
     total_time = total_frames / fps if total_frames else 0
 
@@ -120,8 +121,13 @@ def play_and_decide(path: Path, progress_str: str, speed, manual_skip):
     t_prev_wait_end = time.time()      # reference: end of last waitKey
     loop_time_lpf = 1.0 / fps          # smoothed full-loop time
     frame_counter = 0
-    skipped_counter = 0                # total grabbed frames in current stats window
+    skipped_counter = 0                # grabbed frames in current stats window
     t_last_stat = time.time()
+
+    # Temporary override toggle for speed/manual_skip
+    z_active = False
+    saved_speed = speed
+    saved_manual_skip = manual_skip
 
     action = None
     last_frame = None
@@ -175,8 +181,9 @@ def play_and_decide(path: Path, progress_str: str, speed, manual_skip):
         loop_elapsed = time.time() - t_prev_wait_end
         loop_time_lpf = (1 - LPF_ALPHA) * loop_time_lpf + LPF_ALPHA * loop_elapsed
 
-        # Target interval per displayed frame at requested speed, adjusted by skip
-        target_interval = 1.0 / (fps * speed / (1 + real_skip))
+        # Target interval per displayed frame at requested speed, factoring skip
+        # target_interval = (1/fps) * (1+real_skip) / speed
+        target_interval = 1.0 / (fps * speed / (1 + real_skip if (1 + real_skip) > 0 else 1))
 
         # Compensation wait = target - smoothed loop
         wait_needed = max(0.0, target_interval - loop_time_lpf)
@@ -224,6 +231,17 @@ def play_and_decide(path: Path, progress_str: str, speed, manual_skip):
             manual_skip = max(manual_skip - 1, 0)
             print(f"Manual skip ↓ {manual_skip}")
 
+        elif key == ord('z'):  # toggle temporary normalize (speed=1, skip=0)
+            if not z_active:
+                saved_speed, saved_manual_skip = speed, manual_skip
+                speed, manual_skip = 1.0, 0
+                z_active = True
+                print("Z toggle ON → speed=1.00x, manual_skip=0")
+            else:
+                speed, manual_skip = saved_speed, saved_manual_skip
+                z_active = False
+                print(f"Z toggle OFF → restore speed={speed:.2f}x, manual_skip={manual_skip}")
+
         elif key == 83:  # right arrow → forward 5s
             if total_frames:
                 pos = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
@@ -251,7 +269,7 @@ def play_and_decide(path: Path, progress_str: str, speed, manual_skip):
             break
 
     cap.release()
-    return action or "ended", speed, manual_skip
+    return (action or "ended"), speed, manual_skip
 
 # ---------------- Main ----------------
 def main():
@@ -263,6 +281,8 @@ def main():
 
     total = len(vids)
     processed = 0
+
+    # Persistent settings across videos
     speed = 1.0
     manual_skip = 0
 
